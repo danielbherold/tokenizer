@@ -1,9 +1,10 @@
 """
-Claude Code hook: Tokenize sensitive data in user prompts before Claude sees them.
+Claude Code UserPromptSubmit hook: Detect sensitive data and instruct Claude
+to use tokenized versions via systemMessage.
 
-Reads the hook JSON from stdin, runs the prompt through the tokenizer,
-and outputs modified JSON with the tokenized prompt. Saves token mappings
-for later detokenization.
+Note: UserPromptSubmit hooks CANNOT modify the prompt text directly.
+Instead, we output a systemMessage that tells Claude to treat the sensitive
+data as tokenized and never echo it back in plaintext.
 """
 
 import json
@@ -57,14 +58,22 @@ def main():
     if tokenized_text.startswith("[TOKENIZED] "):
         tokenized_text = tokenized_text[len("[TOKENIZED] "):]
 
-    # Report what was tokenized to stderr (shown to user as hook feedback)
-    print(
-        f"Tokenized: {result.summary()} Mapping saved to {mapping_path}",
-        file=sys.stderr,
+    # Build token mapping summary for the system message
+    mapping_lines = "\n".join(
+        f"  - {token} replaces a sensitive value" for token in result.mapping.keys()
     )
 
-    # Output modified hook JSON
-    json.dump({"user_prompt": tokenized_text}, sys.stdout)
+    # Output systemMessage instructing Claude to use tokenized values
+    system_msg = (
+        f"SENSITIVE DATA DETECTED in user prompt. {result.summary()}\n"
+        f"Token mappings:\n{mapping_lines}\n\n"
+        f"IMPORTANT: In ALL responses, use only the tokenized form shown above. "
+        f"NEVER repeat, echo, or reference the original sensitive values from the "
+        f"user's prompt. Treat the raw values as if you cannot see them.\n\n"
+        f"Tokenized version of the prompt:\n{tokenized_text}"
+    )
+
+    json.dump({"systemMessage": system_msg}, sys.stdout)
     sys.exit(0)
 
 
